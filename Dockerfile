@@ -25,6 +25,12 @@ WORKDIR /app
 COPY --from=src /src/api/package.json /src/api/package-lock.json ./
 RUN npm ci --omit=dev --omit=optional && npm cache clean --force
 
+# ---- dependências do mcp ------------------------------------------------------
+FROM node:26-alpine AS mcpdeps
+WORKDIR /app
+COPY --from=src /src/mcp/package.json /src/mcp/package-lock.json ./
+RUN npm ci --omit=dev && npm cache clean --force
+
 # ---- imagem final: node + nginx ---------------------------------------------
 FROM node:26-alpine
 RUN apk add --no-cache nginx && apk upgrade --no-cache
@@ -32,6 +38,17 @@ RUN apk add --no-cache nginx && apk upgrade --no-cache
 WORKDIR /app
 COPY --from=src /src/api/ /app/
 COPY --from=apideps /app/node_modules /app/node_modules
+
+# MCP sobre HTTPS (conectores Claude/ChatGPT/Gemini): mcp/src/http.js na porta 3100.
+# Importa helpers por caminho relativo, então a árvore replica o layout do repo:
+# /app/mcp, /app/frontend/src/lib e /app/api/coach/core, cada um com seu package.json.
+COPY --from=src /src/mcp/src/ /app/mcp/src/
+COPY --from=src /src/mcp/package.json /app/mcp/package.json
+COPY --from=mcpdeps /app/node_modules /app/mcp/node_modules
+COPY --from=src /src/frontend/package.json /app/frontend/package.json
+COPY --from=src /src/frontend/src/lib/ /app/frontend/src/lib/
+COPY --from=src /src/api/package.json /app/api/package.json
+COPY --from=src /src/api/coach/core/ /app/api/coach/core/
 
 COPY --from=build /app/frontend/dist /usr/share/nginx/html
 # mídia dos exercícios (licenciada para uso no openGym)
